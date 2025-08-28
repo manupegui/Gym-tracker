@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gym Tracker Pro</title>
+    <!-- NOTA: Este archivo debe abrirse con "Live Server" en VS Code para que funcione correctamente. -->
+    <!-- Abrirlo directamente como un archivo (file:///) bloqueará la funcionalidad de guardado. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Teko:wght@300..700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.min.js"></script>
+    <style>
+        body {
+            font-family: 'Teko', sans-serif;
+            background-color: #111827;
+            color: #f3f4f6;
+        }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+        .day { min-height: 120px; transition: background-color 0.3s; position: relative; }
+        .workout-pill { cursor: grab; transition: all 0.3s; }
+        .workout-pill.dragging { opacity: 0.5; }
+        .day-name { font-size: 0.9rem; font-weight: 600; }
+        .day-header { display: flex; justify-content: space-between; align-items: center; }
+        .day-number { font-size: 1.2rem; font-weight: 700; }
+        .status-icon { font-size: 1.1rem; }
+        .modal-content::-webkit-scrollbar { width: 8px; }
+        .modal-content::-webkit-scrollbar-track { background: #1f2937; }
+        .modal-content::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+        .modal-content::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+        .weight-input { background-color: #374151; border: 1px solid #4b5563; color: white; border-radius: 4px; padding: 4px 8px; width: 70px; text-align: center; transition: all 0.2s; }
+        .weight-input:focus { outline: none; border-color: #10b981; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.5); }
+        .timer-display { font-size: 1.1rem; font-weight: bold; color: #f97316; width: 60px; text-align: center; }
+        .note-textarea { width: 100%; background-color: #374151; border: 1px solid #4b5563; border-radius: 4px; padding: 8px; margin-top: 8px; color: white; display: none; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="app" class="max-w-7xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-5xl md:text-7xl font-bold text-white uppercase tracking-wider flex items-center justify-center gap-4">
+                <i class="fa-solid fa-dumbbell text-emerald-500"></i>
+                <span>Gym Tracker Pro</span>
+            </h1>
+            <p class="text-gray-400 text-xl md:text-2xl mt-2">Tu plan de desarrollo. Septiembre - Diciembre 2025</p>
+        </header>
+        <div id="calendar-container" class="space-y-12"></div>
+    </div>
+
+    <!-- Workout Detail Modal -->
+    <div id="workout-modal" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 hidden z-50">
+        <div class="bg-gray-800 rounded-lg shadow-2xl w-full max-w-2xl transform transition-all scale-95 opacity-0" id="modal-content-wrapper">
+            <div class="p-6 border-b border-gray-700 flex justify-between items-center">
+                <div>
+                    <h2 id="modal-title" class="text-3xl font-bold text-white"></h2>
+                    <p id="modal-date" class="text-lg text-emerald-400"></p>
+                </div>
+                <button id="close-modal-btn" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+            </div>
+            <div id="modal-content" class="p-6 max-h-[70vh] overflow-y-auto modal-content"></div>
+            <div class="p-6 bg-gray-900/50 rounded-b-lg flex flex-col sm:flex-row gap-4 justify-end">
+                <button id="mark-completed-btn" class="w-full sm:w-auto bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition duration-300 flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-circle-check"></i> Marcar como Realizado
+                </button>
+                <button id="mark-missed-btn" class="w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg transition duration-300 flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-circle-xmark"></i> Marcar como No Realizado
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Generic Alert Modal -->
+    <div id="alert-modal" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 hidden z-[70]">
+        <div class="bg-gray-800 rounded-lg shadow-2xl p-6 w-full max-w-sm text-center">
+            <h3 id="alert-title" class="text-2xl font-bold text-white mb-4"></h3>
+            <div id="alert-content" class="text-gray-300 mb-6"></div>
+            <button id="close-alert-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded-lg">Entendido</button>
+        </div>
+    </div>
+
+    <script>
+        // Envolvemos todo el script en un bloque try-catch para capturar cualquier error inesperado.
+        try {
+            // Definimos todas las constantes y variables globales aquí.
+            const calendarContainer = document.getElementById('calendar-container');
+            const modal = document.getElementById('workout-modal');
+            const modalContentWrapper = document.getElementById('modal-content-wrapper');
+            const closeModalBtn = document.getElementById('close-modal-btn');
+            const modalTitle = document.getElementById('modal-title');
+            const modalDate = document.getElementById('modal-date');
+            const modalContent = document.getElementById('modal-content');
+            const markCompletedBtn = document.getElementById('mark-completed-btn');
+            const markMissedBtn = document.getElementById('mark-missed-btn');
+            const alertModal = document.getElementById('alert-modal');
+            const alertTitle = document.getElementById('alert-title');
+            const alertContent = document.getElementById('alert-content');
+            const closeAlertBtn = document.getElementById('close-alert-btn');
+
+            let currentTimer = null;
+            let audioContextStarted = false;
+            let workouts = {};
+
+            const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+            const DAYS_SHORT = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+            
+            const workoutPlans = {
+                'Pecho y Bíceps': {
+                    icon: 'fa-solid fa-chest', color: 'blue',
+                    schedule: [
+                        { type: 'Calentamiento', name: 'Elíptica', duration: '10 min' },
+                        { type: 'Ejercicio', name: 'Press de Banca Plano con Barra', sets: 4, reps: '8-10', alternatives: ['Press con Mancuernas', 'Fondos en paralelas'] },
+                        { type: 'Ejercicio', name: 'Press Inclinado con Mancuernas', sets: 3, reps: '10-12', alternatives: ['Press Inclinado en Multipower', 'Flexiones inclinadas'] },
+                        { type: 'Ejercicio', name: 'Aperturas en Peck Deck', sets: 3, reps: '12-15', alternatives: ['Aperturas con mancuernas', 'Cruce de poleas'] },
+                        { type: 'Ejercicio', name: 'Curl de Bíceps con Barra Z', sets: 4, reps: '10-12', alternatives: ['Curl con mancuernas', 'Curl en polea baja'] },
+                        { type: 'Ejercicio', name: 'Curl Martillo con Mancuernas', sets: 3, reps: '10-12 por brazo', alternatives: ['Curl martillo en polea con cuerda'] },
+                        { type: 'Cardio', name: 'Carrera Ligera', duration: '15 min' },
+                        { type: 'Abdominales', name: 'Crunch en máquina', sets: 4, reps: '15-20', alternatives: ['Elevaciones de piernas', 'Plancha'] },
+                    ]
+                },
+                'Piernas y Abdominales': {
+                    icon: 'fa-solid fa-boot', color: 'green',
+                    schedule: [
+                        { type: 'Calentamiento', name: 'Elíptica', duration: '10 min' },
+                        { type: 'Ejercicio', name: 'Prensa de Piernas', sets: 4, reps: '10-12', alternatives: ['Sentadilla Hack', 'Zancadas con barra'] },
+                        { type: 'Ejercicio', name: 'Extensiones de Cuádriceps', sets: 3, reps: '12-15', alternatives: ['Sentadilla Sissy'] },
+                        { type: 'Ejercicio', name: 'Curl Femoral Sentado', sets: 3, reps: '12-15', alternatives: ['Curl Femoral Tumbado', 'Peso muerto rumano con mancuernas'] },
+                        { type: 'Ejercicio', name: 'Elevación de Gemelos de pie', sets: 4, reps: '15-20', alternatives: ['Gemelo en prensa', 'Gemelo sentado'] },
+                        { type: 'Abdominales', name: 'Plancha', sets: 4, reps: '1 min', alternatives: ['Plancha lateral'] },
+                        { type: 'Abdominales', name: 'Elevación de piernas colgado', sets: 4, reps: '15-20', alternatives: ['Rodillas al pecho colgado'] },
+                        { type: 'Abdominales', name: 'Crunch en banco inclinado', sets: 4, reps: '20', alternatives: ['Crunch en polea alta'] },
+                    ]
+                },
+                'Hombro y Bíceps': {
+                    icon: '', color: 'orange',
+                    schedule: [
+                        { type: 'Calentamiento', name: 'Elíptica', duration: '10 min' },
+                        { type: 'Ejercicio', name: 'Press Militar con Mancuernas', sets: 4, reps: '8-10', alternatives: ['Press Arnold', 'Press militar con barra'] },
+                        { type: 'Ejercicio', name: 'Elevaciones Laterales con Mancuernas', sets: 3, reps: '12-15', alternatives: ['Elevaciones laterales en polea'] },
+                        { type: 'Ejercicio', name: 'Elevaciones Frontales', sets: 3, reps: '12-15', alternatives: ['Elevación frontal con disco'] },
+                        { type: 'Ejercicio', name: 'Face Pulls (Tirón a la cara)', sets: 3, reps: '15', alternatives: ['Pájaros (Bent-over raises)'] },
+                        { type: 'Ejercicio', name: 'Curl de Bíceps en Banco Scott', sets: 4, reps: '10-12', alternatives: ['Curl concentrado', 'Curl araña'] },
+                        { type: 'Cardio', name: 'Carrera Ligera', duration: '15 min' },
+                        { type: 'Abdominales', name: 'Crunch en máquina', sets: 4, reps: '15-20', alternatives: ['Elevaciones de piernas', 'Plancha'] },
+                    ]
+                },
+                'Espalda y Tríceps': {
+                    icon: '', color: 'red',
+                    schedule: [
+                        { type: 'Calentamiento', name: 'Elíptica', duration: '10 min' },
+                        { type: 'Ejercicio', name: 'Jalón al Pecho', sets: 4, reps: '10-12', alternatives: ['Dominadas (con ayuda si es necesario)'] },
+                        { type: 'Ejercicio', name: 'Remo a una mano con mancuerna', sets: 4, reps: '8-10 por brazo', alternatives: ['Remo con barra T', 'Remo en máquina'] },
+                        { type: 'Ejercicio', name: 'Remo en Polea Baja (Agarre estrecho)', sets: 3, reps: '10-12', alternatives: ['Remo Gironda'] },
+                        { type: 'Ejercicio', name: 'Press Francés con Barra Z', sets: 4, reps: '10-12', alternatives: ['Press francés con mancuernas', 'Rompecráneos'] },
+                        { type: 'Ejercicio', name: 'Extensiones de Tríceps en Polea Alta', sets: 3, reps: '12-15', alternatives: ['Fondos entre bancos', 'Patada de tríceps'] },
+                        { type: 'Cardio', name: 'Carrera Ligera', duration: '15 min' },
+                        { type: 'Abdominales', name: 'Crunch en máquina', sets: 4, reps: '15-20', alternatives: ['Elevaciones de piernas', 'Plancha'] },
+                    ]
+                }
+            };
+
+            const App = {
+                init() {
+                    console.log("App: Inicializando...");
+                    this.loadData();
+                    this.renderCalendar();
+                    this.attachEventListeners();
+                    console.log("App: Inicialización completada.");
+                },
+
+                checkLocalStorage() {
+                    try {
+                        localStorage.setItem('__test__', '__test__');
+                        localStorage.removeItem('__test__');
+                        return true;
+                    } catch (e) {
+                        console.error("LocalStorage no está disponible o está bloqueado.", e);
+                        const appDiv = document.getElementById('app');
+                        if (appDiv && !document.getElementById('storage-warning')) {
+                            const warningBanner = document.createElement('div');
+                            warningBanner.id = 'storage-warning';
+                            warningBanner.className = 'bg-red-500 text-white text-center p-4 rounded-lg mb-4';
+                            warningBanner.textContent = 'Atención: El almacenamiento local está desactivado. Tu progreso no se guardará.';
+                            appDiv.prepend(warningBanner);
+                        }
+                        return false;
+                    }
+                },
+
+                loadData() {
+                    if (!this.checkLocalStorage()) {
+                        this.initializeDefaultSchedule(false);
+                        return;
+                    }
+                    const savedData = localStorage.getItem('gymTrackerWorkouts');
+                    if (savedData) {
+                        try {
+                            workouts = JSON.parse(savedData);
+                            console.log("App: Datos cargados desde localStorage.");
+                        } catch(e) {
+                            console.error("Error al parsear datos de localStorage. Se usarán datos por defecto.", e);
+                            this.initializeDefaultSchedule(true);
+                        }
+                    } else {
+                        console.log("App: No se encontraron datos. Inicializando con datos por defecto.");
+                        this.initializeDefaultSchedule(true);
+                    }
+                },
+
+                saveData() {
+                    if (this.checkLocalStorage()) {
+                        localStorage.setItem('gymTrackerWorkouts', JSON.stringify(workouts));
+                    }
+                },
+
+                initializeDefaultSchedule(shouldSave) {
+                    workouts = {}; const year = 2025; const cycle = ['Pecho y Bíceps', 'Piernas y Abdominales', 'Hombro y Bíceps', 'Espalda y Tríceps']; const days = [2, 3, 5, 6];
+                    for (let m = 8; m <= 11; m++) { const d = new Date(year, m, 1); while (d.getMonth() === m) { const day = d.getDay(); const i = days.indexOf(day); if (i !== -1) { const ds = d.toISOString().split('T')[0]; workouts[ds] = { type: cycle[i], status: 'pending', weights: {}, notes: {} }; } d.setDate(d.getDate() + 1); } }
+                    if (shouldSave) this.saveData();
+                },
+
+                renderCalendar() {
+                    calendarContainer.innerHTML = '';
+                    for (let m = 8; m <= 11; m++) { this.generateMonth(2025, m); }
+                    this.renderWorkouts();
+                },
+
+                generateMonth(year, month) {
+                    const monthDiv = document.createElement('div');
+                    monthDiv.innerHTML = `<h2 class="text-4xl font-bold text-center mb-4 text-emerald-500">${MONTHS[month]} ${year}</h2><div class="calendar-grid day-names mb-2 text-gray-400">${DAYS_SHORT.map(d => `<div class="day-name text-center">${d}</div>`).join('')}</div><div class="calendar-grid" id="month-${year}-${month}"></div>`;
+                    calendarContainer.appendChild(monthDiv);
+                    const grid = document.getElementById(`month-${year}-${month}`); const firstDay = new Date(year, month, 1); const lastDay = new Date(year, month + 1, 0); const daysInMonth = lastDay.getDate(); const startDay = (firstDay.getDay() + 6) % 7;
+                    for (let i = 0; i < startDay; i++) { grid.innerHTML += `<div class="day bg-gray-800/50 rounded-md"></div>`; }
+                    for (let day = 1; day <= daysInMonth; day++) { const d = new Date(year, month, day); const ds = d.toISOString().split('T')[0]; const isToday = new Date().toISOString().split('T')[0] === ds; const todayClass = isToday ? 'border-2 border-emerald-500' : ''; grid.innerHTML += `<div class="day bg-gray-800 p-2 rounded-md flex flex-col ${todayClass}" data-date="${ds}"><div class="day-header"><span class="status-icon"></span><span class="day-number">${day}</span></div><div class="workout-container flex-grow mt-1"></div></div>`; }
+                },
+
+                renderWorkouts() {
+                    document.querySelectorAll('.workout-pill').forEach(p => p.remove());
+                    document.querySelectorAll('.status-icon').forEach(i => i.innerHTML = '');
+                    if (!workouts || Object.keys(workouts).length === 0) return;
+
+                    Object.keys(workouts).forEach(dateString => {
+                        const workout = workouts[dateString];
+                        const dayCell = document.querySelector(`.day[data-date="${dateString}"]`);
+                        if (dayCell) {
+                            const wc = dayCell.querySelector('.workout-container');
+                            const sic = dayCell.querySelector('.status-icon');
+                            const plan = workoutPlans[workout.type];
+                            if (!plan) return;
+                            
+                            const pill = document.createElement('div');
+                            pill.className = `workout-pill p-2 rounded-md text-white text-sm shadow-lg`;
+                            pill.style.backgroundColor = this.getTailwindColor(plan.color);
+                            pill.draggable = true;
+                            pill.dataset.date = dateString;
+                            pill.innerHTML = `${plan.icon ? `<i class="${plan.icon} mr-2"></i>` : ''}${workout.type}`;
+                            wc.appendChild(pill);
+
+                            if (workout.status === 'completed') sic.innerHTML = `<i class="fa-solid fa-circle-check text-green-500"></i>`;
+                            else if (workout.status === 'missed') sic.innerHTML = `<i class="fa-solid fa-circle-xmark text-red-500"></i>`;
+                        }
+                    });
+                },
+
+                attachEventListeners() {
+                    calendarContainer.addEventListener('click', e => {
+                        const pill = e.target.closest('.workout-pill');
+                        if (pill) {
+                            console.log(`Click detectado en el entrenamiento con fecha: ${pill.dataset.date}`);
+                            this.openModal(pill.dataset.date);
+                        }
+                    });
+
+                    calendarContainer.addEventListener('dragstart', e => { const p = e.target.closest('.workout-pill'); if (p) { e.dataTransfer.setData('text/plain', p.dataset.date); e.dataTransfer.effectAllowed = 'move'; setTimeout(() => p.classList.add('dragging'), 0); } });
+                    calendarContainer.addEventListener('dragend', e => { const p = e.target.closest('.workout-pill'); if (p) p.classList.remove('dragging'); });
+                    calendarContainer.addEventListener('dragover', e => { e.preventDefault(); const d = e.target.closest('.day'); if (d && d.dataset.date) d.classList.add('bg-gray-700'); });
+                    calendarContainer.addEventListener('dragleave', e => { const d = e.target.closest('.day'); if (d) d.classList.remove('bg-gray-700'); });
+                    calendarContainer.addEventListener('drop', e => {
+                        e.preventDefault(); const day = e.target.closest('.day');
+                        if (day) {
+                            day.classList.remove('bg-gray-700'); const targetDate = day.dataset.date; const sourceDate = e.dataTransfer.getData('text/plain');
+                            if (targetDate && sourceDate && targetDate !== sourceDate) {
+                                const sourceData = workouts[sourceDate]; const targetData = workouts[targetDate];
+                                if (targetData) { workouts[sourceDate] = targetData; workouts[targetDate] = sourceData; } else { workouts[targetDate] = sourceData; delete workouts[sourceDate]; }
+                                this.saveData(); this.renderWorkouts();
+                            }
+                        }
+                    });
+
+                    closeModalBtn.addEventListener('click', () => this.closeModal());
+                    modal.addEventListener('click', e => { if (e.target === modal) this.closeModal(); });
+                    closeAlertBtn.addEventListener('click', () => alertModal.classList.add('hidden'));
+                },
+
+                findPreviousWorkout(currentDate, workoutType) {
+                    const dates = Object.keys(workouts).sort().reverse();
+                    const currentIndex = dates.indexOf(currentDate);
+                    for (let i = currentIndex + 1; i < dates.length; i++) {
+                        const date = dates[i];
+                        if (workouts[date] && workouts[date].type === workoutType) return workouts[date];
+                    }
+                    return null;
+                },
+
+                openModal(dateString) {
+                    console.log(`Abriendo modal para la fecha: ${dateString}`);
+                    const workout = workouts[dateString];
+                    if (!workout) {
+                        console.error(`No se encontró el entrenamiento para la fecha ${dateString}.`);
+                        return;
+                    }
+
+                    const plan = workoutPlans[workout.type];
+                    const date = new Date(dateString + 'T12:00:00');
+                    modalTitle.textContent = workout.type;
+                    modalDate.textContent = date.toLocaleDateString('es-ES', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+                    modalContent.innerHTML = '';
+                    const previousWorkout = this.findPreviousWorkout(dateString, workout.type);
+
+                    plan.schedule.forEach((item, index) => {
+                        const itemDiv = document.createElement('div');
+                        itemDiv.className = 'mb-4 p-4 bg-gray-900/70 rounded-lg';
+                        if (item.type === 'Ejercicio' || item.type === 'Abdominales') {
+                            let setsHtml = '';
+                            for (let i = 1; i <= item.sets; i++) {
+                                const weightKey = `ex${index}-set${i}`;
+                                const weightValue = workout.weights[weightKey] || '';
+                                const lastWeight = previousWorkout && previousWorkout.weights ? (previousWorkout.weights[weightKey] || '-') : '-';
+                                setsHtml += `<div class="flex items-center justify-between mt-2 gap-2"><span class="text-gray-400">Serie ${i} <span class="text-xs text-gray-500">(Ant: ${lastWeight} kg)</span></span><div class="flex items-center gap-2"><input type="number" placeholder="kg" class="weight-input" data-ex-index="${index}" data-set-index="${i}" value="${weightValue}"><span class="timer-display" id="timer-${index}-${i}">01:00</span><button class="start-rest-btn p-2 bg-gray-700 hover:bg-orange-500 rounded-md" data-timer-id="timer-${index}-${i}" title="Iniciar descanso"><i class="fa-solid fa-hourglass-start"></i></button></div></div>`;
+                            }
+                            itemDiv.innerHTML = `<div class="flex justify-between items-center"><h4 class="text-xl font-semibold text-emerald-400">${item.name}</h4><div class="flex items-center gap-2"><button class="show-alternatives-btn p-2 bg-gray-700 hover:bg-emerald-500 rounded-md" data-ex-index="${index}" title="Sustituir ejercicio"><i class="fa-solid fa-repeat"></i></button><button class="toggle-note-btn p-2 bg-gray-700 hover:bg-emerald-500 rounded-md" data-ex-index="${index}" title="Añadir nota"><i class="fa-solid fa-note-sticky"></i></button></div></div><p class="text-gray-300">${item.sets} series de ${item.reps} reps</p><div class="mt-2">${setsHtml}</div><textarea class="note-textarea" data-ex-index="${index}" placeholder="Añade una nota sobre este ejercicio...">${workout.notes[`ex${index}`] || ''}</textarea>`;
+                        } else {
+                            itemDiv.innerHTML = `<h4 class="text-xl font-semibold text-emerald-400">${item.name} (${item.type})</h4><p class="text-gray-300">${item.duration}</p>`;
+                        }
+                        modalContent.appendChild(itemDiv);
+                    });
+
+                    modalContent.querySelectorAll('.weight-input').forEach(i => i.addEventListener('change', e => { const {exIndex, setIndex} = e.target.dataset; workouts[dateString].weights[`ex${exIndex}-set${setIndex}`] = e.target.value; this.saveData(); }));
+                    modalContent.querySelectorAll('.start-rest-btn').forEach(b => b.addEventListener('click', async (e) => {
+                        if (typeof Tone !== 'undefined' && !audioContextStarted) { try { await Tone.start(); audioContextStarted = true; } catch (err) { console.error('Could not start audio context:', err); } }
+                        this.startTimer(e.currentTarget.dataset.timerId, 60);
+                    }));
+                    modalContent.querySelectorAll('.show-alternatives-btn').forEach(b => b.addEventListener('click', e => this.showAlternatives(plan.schedule[e.currentTarget.dataset.exIndex])));
+                    modalContent.querySelectorAll('.toggle-note-btn').forEach(b => b.addEventListener('click', e => { const index = e.currentTarget.dataset.exIndex; const note = document.querySelector(`.note-textarea[data-ex-index="${index}"]`); if (note) note.style.display = note.style.display === 'block' ? 'none' : 'block'; }));
+                    modalContent.querySelectorAll('.note-textarea').forEach(t => t.addEventListener('input', e => { const index = e.target.dataset.exIndex; workouts[dateString].notes[`ex${index}`] = e.target.value; this.saveData(); }));
+                    
+                    markCompletedBtn.onclick = () => this.updateWorkoutStatus(dateString, 'completed');
+                    markMissedBtn.onclick = () => this.updateWorkoutStatus(dateString, 'missed');
+                    
+                    modal.classList.remove('hidden');
+                    setTimeout(() => modalContentWrapper.classList.remove('scale-95', 'opacity-0'), 10);
+                },
+
+                closeModal() {
+                    modalContentWrapper.classList.add('scale-95', 'opacity-0');
+                    setTimeout(() => modal.classList.add('hidden'), 300);
+                },
+
+                updateWorkoutStatus(dateString, status) {
+                    if (workouts[dateString]) {
+                        workouts[dateString].status = status;
+                        this.saveData();
+                        this.renderWorkouts();
+                        this.closeModal();
+                    }
+                },
+
+                startTimer(timerId, duration) {
+                    clearInterval(currentTimer);
+                    const display = document.getElementById(timerId);
+                    if (!display) return;
+                    let timer = duration;
+                    display.textContent = `${Math.floor(timer / 60).toString().padStart(2, '0')}:${(timer % 60).toString().padStart(2, '0')}`;
+                    currentTimer = setInterval(() => {
+                        timer--;
+                        display.textContent = `${Math.floor(timer / 60).toString().padStart(2, '0')}:${(timer % 60).toString().padStart(2, '0')}`;
+                        if (timer <= 0) {
+                            clearInterval(currentTimer);
+                            display.textContent = "¡YA!";
+                            if (typeof Tone !== 'undefined' && audioContextStarted) { try { new Tone.Synth().toDestination().triggerAttackRelease("C5", "8n"); } catch (err) { console.error("Error playing sound:", err); } }
+                        }
+                    }, 1000);
+                },
+
+                showAlternatives(exercise) {
+                    alertTitle.textContent = `Alternativas para ${exercise.name}`;
+                    if (exercise.alternatives && exercise.alternatives.length > 0) {
+                        alertContent.innerHTML = `<ul class="list-disc list-inside">${exercise.alternatives.map(alt => `<li>${alt}</li>`).join('')}</ul>`;
+                    } else {
+                        alertContent.textContent = 'No hay alternativas sugeridas para este ejercicio.';
+                    }
+                    alertModal.classList.remove('hidden');
+                },
+
+                getTailwindColor(c) {
+                    const cs = { blue: '#3b82f6', green: '#22c55e', orange: '#f97316', red: '#ef4444' };
+                    return cs[c] || '#6b7280';
+                }
+            };
+
+            // Punto de entrada de la aplicación.
+            document.addEventListener('DOMContentLoaded', () => {
+                App.init();
+            });
+
+        } catch (error) {
+            console.error("Ha ocurrido un error crítico al cargar la aplicación:", error);
+            document.body.innerHTML = `<div class="bg-red-800 text-white p-8 text-center text-2xl" style="font-family: sans-serif;">Ha ocurrido un error fatal. Por favor, revisa la consola (F12) para más detalles. Mensaje: ${error.message}</div>`;
+        }
+    </script>
+</body>
+</html>
